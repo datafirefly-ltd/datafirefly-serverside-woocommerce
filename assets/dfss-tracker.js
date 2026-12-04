@@ -1336,7 +1336,74 @@
 			return null;
 		}
 
+		/**
+		 * Cookie Manager tarteaucitron by Datafirefly (datafirefly_tarteaucitron
+		 * 3.1 and later), which asks the visitor by CATEGORY, not by service:
+		 * `cat` is 'ads' (advertising) or 'analytic' (audience measurement).
+		 *
+		 * It is read before every other tool, and when it is present its answer is
+		 * final, because the generic tarteaucitron probe below would get it wrong:
+		 * that one looks for advertising SERVICES (googleads, facebookpixel...) in
+		 * the cookie, and a shop that declares its own services under other names
+		 * would be read as refusing although the visitor said yes.
+		 *
+		 * Returns undefined when the Cookie Manager is not on the page, so that the
+		 * other probes run; otherwise true, false, or null (its own, not decided).
+		 *
+		 *   window._dftacState   what the Cookie Manager decided on THIS page, set
+		 *                        at load and at every change (event dftac:consent).
+		 *                        `implicit` is the "information and opt-out"
+		 *                        regime (Australia for Miss June): nothing was
+		 *                        answered, everything runs, nothing is written.
+		 *   cookie markers       !dftacc_ads=true|false, !dftacc_analytic=...,
+		 *                        !dftacmd=in|out. Read until the state is there.
+		 *
+		 * A written refusal is final. A YES written in front of an information
+		 * banner (dftacmd=out) only counts where that regime still applies, which
+		 * only the Cookie Manager knows once it has resolved the visitor's region:
+		 * until its state arrives this answers null, never true. The PHP gate
+		 * (DfSsConsent::cookieManagerDecision) applies the same rules.
+		 */
+		function cookieManager(cat, opts) {
+			var st;
+			try {
+				st = window._dftacState;
+			} catch (e) {
+				st = null;
+			}
+			if (st && typeof st === 'object' && Object.prototype.toString.call(st.categories) === '[object Array]') {
+				if (st.implicit === true) {
+					return true;
+				}
+				for (var i = 0; i < st.categories.length; i++) {
+					if (st.categories[i] === cat) {
+						return true;
+					}
+				}
+				return false;
+			}
+			var raw = readCookie((opts && opts.cookieName) || 'tarteaucitron');
+			if (!raw || raw.charAt(0) !== '!') {
+				return undefined;
+			}
+			var m = new RegExp('!dftacc_' + cat + '=(true|false)(?=!|$)').exec(raw);
+			if (!m) {
+				return undefined;
+			}
+			if (m[1] === 'false') {
+				return false;
+			}
+			if (/!dftacmd=out(?=!|$)/.test(raw)) {
+				return null;
+			}
+			return true;
+		}
+
 		function analytics(opts) {
+			var cm = cookieManager('analytic', opts);
+			if (cm !== undefined) {
+				return cm;
+			}
 			for (var i = 0; i < ANALYTICS_PROBES.length; i++) {
 				var v = null;
 				try {
@@ -1352,6 +1419,10 @@
 		}
 
 		function granted(opts) {
+			var cm = cookieManager('ads', opts);
+			if (cm !== undefined) {
+				return cm;
+			}
 			for (var i = 0; i < PROBES.length; i++) {
 				var v = null;
 				try {
@@ -1381,6 +1452,7 @@
 				'cookiehub.changed',
 				'klaro-consent-change',
 				'tarteaucitron.load',
+				'dftac:consent',                // Cookie Manager by Datafirefly (load and every change)
 			];
 			var winEvents = [
 				'CookiebotOnAccept',
