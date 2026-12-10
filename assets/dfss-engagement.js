@@ -62,7 +62,7 @@
 
 	// start_trial: a free-plan or trial link or form, matched in several languages.
 	function wireTrialLinks() {
-		var re = /(free-?trial|start-?free|\/trial|essai-?gratuit|\/gratuit|kostenlos|\/gratis|prova-?gratuita|signup-?free|zdarma|bezplatn)/i;
+		var re = /(free-?trial|start-?free|\/trial|essai-?gratuit|prueba-?gratis|kostenlos-?testen|prova-?gratuita|signup-?free)/i;
 		document.addEventListener('click', function (e) {
 			var a = firstMatch(e.target, 'a[href], [data-df-trial]');
 			if (!a) { return; }
@@ -109,14 +109,17 @@
 		}
 	}
 
-	// submit_application: a form asking for a file AND an email address.
+	// submit_application: a job application, asking for a file AND an email address.
 	function wireApplicationForms() {
 		document.addEventListener('submit', function (e) {
 			var f = e.target;
 			if (!f || f.nodeName !== 'FORM') { return; }
 			try {
 				var explicit = f.matches('[data-df-application]');
-				if (!explicit && !(f.querySelector('input[type="file"]') && f.querySelector('input[type="email"], input[name*="email" i]'))) { return; }
+				// A support form asks for a file and an address too: it has to look like a job application.
+				var job = /(^|[^a-z])(cv|resume|lebenslauf)([^a-z]|$)|candidat|recrut|bewerb|career|job-?appl/i;
+				if (!explicit && !(f.querySelector('input[type="file"]') && f.querySelector('input[type="email"], input[name*="email" i]')
+					&& job.test([f.id, f.className, f.getAttribute('action') || '', (f.querySelector('input[type="file"]') || {}).name || ''].join(' ')))) { return; }
 				track('submit_application', { clientData: {}, beaconData: {} });
 			} catch (err) {}
 		}, true);

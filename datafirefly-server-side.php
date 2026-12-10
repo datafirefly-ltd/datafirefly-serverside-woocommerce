@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       DataFirefly Server-Side
  * Description:       Complete WooCommerce tracking: client + server, full-funnel, deduplicated, GDPR-aware, reliable. One key configures everything; no destination credentials ever reach the browser.
- * Version:           2.34.3
+ * Version:           2.35.0
  * Author:            DataFirefly Ltd
  * Author URI:        https://datafirefly.com
  * Requires PHP:      7.4
@@ -33,7 +33,7 @@ if (defined('DFSS_VERSION')) {
     return;
 }
 
-define('DFSS_VERSION', '2.34.3');
+define('DFSS_VERSION', '2.35.0');
 define('DFSS_PLUGIN_FILE', __FILE__);
 define('DFSS_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('DFSS_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -761,7 +761,7 @@ class DFSS_Plugin
             if ($dfss_cart && !$dfss_cart->is_empty()) {
                 $dfss_cart_items = array();
                 $dfss_cart_n = 0;
-                foreach ($dfss_cart->get_cart() as $dfss_item) {
+                foreach ($dfss_cart->get_cart() as $dfss_key => $dfss_item) {
                     if (empty($dfss_item['data']) || !$dfss_item['data'] instanceof WC_Product) {
                         continue;
                     }
@@ -769,8 +769,10 @@ class DFSS_Plugin
                     $dfss_cart_n += $dfss_qty;
                     $dfss_cart_items[] = array(
                         'id' => (string) $dfss_item['data']->get_id(),
+                        // The line's own key, as its "remove" link carries it: says which line was removed.
+                        'key' => (string) $dfss_key,
                         'name' => $dfss_item['data']->get_name(),
-                        'price' => round((float) wc_get_price_to_display($dfss_item['data']), 2),
+                        'price' => round((float) wc_get_price_to_display($dfss_item['data'], array('display_context' => 'cart')), 2),
                         'quantity' => $dfss_qty,
                     );
                 }
@@ -813,7 +815,8 @@ class DFSS_Plugin
                     $products[] = array(
                         'id' => (string) $item['data']->get_id(),
                         'name' => $item['data']->get_name(),
-                        'price' => round((float) $item['data']->get_price(), 2),
+                        // Tax as the basket shows it, like the basket's total.
+                        'price' => round((float) wc_get_price_to_display($item['data'], array('display_context' => 'cart')), 2),
                         'quantity' => $qty,
                     );
                 }

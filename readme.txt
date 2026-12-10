@@ -4,7 +4,7 @@ Tags: woocommerce, tracking, conversion api, facebook pixel, ga4
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.34.3
+Stable tag: 2.35.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,13 @@ The core tracker is about 10 KB compressed, loaded deferred in the footer. Each 
 Yes. When "Require consent" is on (default), no tag is injected and no event is sent until marketing consent is granted, with live re-check when the visitor accepts.
 
 == Changelog ==
+
+= 2.35.0 =
+* New: the steps of the basket reach Google Analytics and your console with their figures. Cart viewed, product removed, shipping method chosen and product added to a wishlist are now sent, with the amount, the currency and the products. They were detected but kept back, on the assumption that the browser tags carried them: in basic consent mode those tags send no event, so nothing arrived anywhere. The same goes for contact clicks, newsletter sign-ups, bookings, trials, applications and shares.
+* Fix: an add to cart now carries its amount and its currency, for the quantity added and for the variation chosen. When the price is not known on the page, the event leaves without an amount rather than with a guess.
+* Fix: an order, a sign-in, a password reset or an account change no longer counts as a lead. On one shop nine leads out of ten were orders. Your number of leads will go down at once: compare from that day on. A form marked data-df-lead still always counts.
+* Fix: the basket's products are reported with the tax shown to the customer, like the basket's total.
+* Fix: a support form asking for a file is no longer taken for a job application, nor a link containing "free" for a trial.
 
 = 2.34.3 =
 * Privacy: on a site running DataFirefly Cookie Consent, the server now refuses an event when that banner has no valid answer from the visitor. The tracker in the page already waited for the answer, so visitors are not concerned; a request sent straight to the plugin's address, without any consent cookie, was accepted and passed on as consented. Purchases follow the same rule: a cookie left behind by a consent tool you no longer use does not count as an agreement. Sites using another consent tool see no change.

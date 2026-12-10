@@ -12,12 +12,11 @@ class DFSS_Event_Builder
      * Events the public beacon endpoint accepts. No 'purchase': it is sent server-side from the
      * order hook, so it cannot be spoofed. The tracker reads this list and beacons nothing else.
      *
-     * The events this list leaves out are NOT sent to the dispatcher ON PURPOSE (view_cart, contact, share,
-     * add_to_wishlist, start_trial and the like): the dispatcher counts every event it receives against the
-     * account's monthly quota, and each of these would also boot WordPress for a request the dispatcher can
-     * only forward to GA4 and Meta, which the browser tags already receive. The dispatcher itself accepts
-     * any snake_case name, so extending this list is a decision about volume and cost, not about what is
-     * technically possible.
+     * Everything the tracker detects is in it since 2.35.0. From 2.28.0 to 2.34.x the list left out view_cart,
+     * remove_from_cart, add_shipping_info, contact and the like, on the grounds that the browser tags received
+     * them anyway. They did not: outside Consent Mode advanced the Google tag sends no event at all, so those
+     * steps reached Google Analytics by neither path and the console showed an empty list for each of them.
+     * Each event counts against the account's monthly quota; on the busiest shop the additions are a few percent.
      *
      * @var string[]
      */
@@ -34,6 +33,19 @@ class DFSS_Event_Builder
         'lead',
         'complete_registration',
         'search',
+        'view_cart',
+        'remove_from_cart',
+        'add_shipping_info',
+        'add_to_wishlist',
+        'customize_product',
+        'contact',
+        'subscribe',
+        'schedule',
+        'start_trial',
+        'submit_application',
+        'share',
+        'find_location',
+        'donate',
     );
 
     /**

@@ -2100,7 +2100,7 @@
 	// Events that may leave the page: sent on sendBeacon, which survives unload.
 	var NAVIGATING = ['purchase', 'select_item', 'select_promotion', 'lead', 'complete_registration',
 		'contact', 'schedule', 'share', 'start_trial', 'subscribe', 'submit_application', 'donate',
-		'find_location', 'add_shipping_info', 'add_to_wishlist'];
+		'find_location', 'add_shipping_info', 'add_to_wishlist', 'remove_from_cart'];
 	var BATCH_MAX = 10;
 	var BATCH_DELAY = 30;
 	var batch = [];
@@ -2410,6 +2410,45 @@
 		});
 	}
 
+	// One product line, as an event: what the line costs and in which currency. An amount is only given
+	// when the price is known: a missing amount is an honest gap, an invented one is a wrong figure.
+	function lineEvent(line, currency) {
+		var has = !!(line && line.id);
+		var value = has && line.price !== undefined && currency
+			? Math.round(line.price * (line.quantity || 1) * 100) / 100
+			: undefined;
+		var d = { products: has ? [line] : [] };
+		var c = {
+			contentIds: has ? [line.id] : [],
+			items: has ? [{ item_id: line.id, item_name: line.name, price: line.price, quantity: line.quantity }] : [],
+			contents: has ? [{ content_id: line.id, content_name: line.name, price: line.price, quantity: line.quantity }] : []
+		};
+		if (value !== undefined) {
+			d.value = c.value = value;
+			d.currency = c.currency = currency;
+		}
+		if (has && line.quantity) {
+			d.numItems = c.numItems = line.quantity;
+		}
+		return { clientData: c, beaconData: d };
+	}
+
+	// A basket, as an event (view_cart, add_shipping_info).
+	function basketEvent(c) {
+		var products = ((c && c.products) || []).map(function (p) {
+			return { id: String(p.id), name: p.name, price: num(p.price), quantity: num(p.quantity) };
+		});
+		return {
+			clientData: {
+				value: num(c && c.value), currency: c && c.currency, numItems: num(c && c.numItems),
+				contentIds: products.map(function (p) { return p.id; }),
+				items: products.map(function (p) { return { item_id: p.id, item_name: p.name, price: p.price, quantity: p.quantity }; }),
+				contents: products.map(function (p) { return { content_id: p.id, content_name: p.name, price: p.price, quantity: p.quantity }; })
+			},
+			beaconData: { currency: c && c.currency, value: num(c && c.value), numItems: num(c && c.numItems), products: products }
+		};
+	}
+
 	function wireAddToCart() {
 		// WooCommerce Blocks add through the Store API only: observe POST .../cart/add-item. The
 		// wrapper always calls through and never throws.
@@ -2422,25 +2461,30 @@
 					try {
 						var url = typeof input === 'string' ? input : (input && input.url) || '';
 						var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-						if (
-							method === 'POST' &&
-							url.indexOf('/wc/store/') !== -1 &&
-							url.indexOf('/cart/add-item') !== -1
-						) {
+						if (method === 'POST' && url.indexOf('/wc/store/') !== -1) {
 							var body = init && typeof init.body === 'string' ? init.body : '';
 							var payload = null;
 							try { payload = JSON.parse(body); } catch (e) {}
-							if (payload && payload.id) {
-								// Only once the server accepted it: a rejected add (out of stock, invalid variation) is not an
-								// add to cart.
-								out.then(function (res) {
-									try {
-										if (res && res.ok) {
-											fireAddToCart(String(payload.id), parseInt(payload.quantity, 10) || 1);
+							// One call, or several in a batch (what the cart block sends).
+							var calls = payload && payload.requests && payload.requests.length
+								? payload.requests.map(function (q) { return { url: String((q && q.path) || ''), body: (q && (q.body || q.data)) || {} }; })
+								: [{ url: url, body: payload || {} }];
+							// The line leaves the basket with the answer: read it now.
+							var gone = calls.filter(function (q) { return q.url.indexOf('/cart/remove-item') !== -1; })
+								.map(function (q) { return cartLine(q.body.key, ''); });
+							// Only once the server accepted it: a rejected add (out of stock, invalid variation) is not an
+							// add to cart.
+							out.then(function (res) {
+								try {
+									if (!res || !res.ok) { return; }
+									calls.forEach(function (q) {
+										if (q.url.indexOf('/cart/add-item') !== -1 && q.body.id) {
+											fireAddToCart(String(q.body.id), parseInt(q.body.quantity, 10) || 1);
 										}
-									} catch (e) {}
-								}, function () {});
-							}
+									});
+									gone.forEach(fireRemoveFromCart);
+								} catch (e) {}
+							}, function () {});
 						}
 					} catch (e) {}
 					return out;
@@ -2488,8 +2532,19 @@
 				|| form.querySelector('button[name="add-to-cart"][value]');
 			var id = el ? (el.value || el.getAttribute('value') || '') : '';
 			// The submit itself is proof of an add-to-cart; the id is not always in the form.
-			fireAddToCart(id, qty);
+			fireAddToCart(id, qty, '', variationPrice(form, id));
 		});
+	}
+
+	// The price of the variation chosen, which WooCommerce prints on the form (up to 30 variations).
+	function variationPrice(form, id) {
+		try {
+			var list = JSON.parse(form.getAttribute('data-product_variations') || 'false');
+			for (var i = 0; list && i < list.length; i++) {
+				if (String(list[i].variation_id) === String(id)) { return num(list[i].display_price); }
+			}
+		} catch (e) {}
+		return undefined;
 	}
 
 	// The product NAME out of the card the button sits in.
@@ -2522,7 +2577,7 @@
 	}
 
 	var lastAddToCart = {};
-	function fireAddToCart(id, qty, cardName) {
+	function fireAddToCart(id, qty, cardName, variantPrice) {
 		id = id ? String(id) : '';
 		qty = qty || 1;
 
@@ -2539,29 +2594,67 @@
 		}
 		lastAddToCart[dedupKey] = now;
 
-		// Name and price when the page is about THIS product, the same three fields view_content sends.
+		// Name and price when the page is about THIS product, the same three fields view_content sends. A
+		// variation of it has the page's name and its own price.
 		var line = { id: id, quantity: qty };
 		var name;
 		var price;
 		if (id && v && v.id && String(v.id) === id) {
 			name = v.name;
 			price = num(v.value);
+		} else if (variantPrice !== undefined) {
+			name = v && v.name;
+			price = variantPrice;
 		} else if (cardName) {
 			name = cardName;
 		}
 		if (name) { line.name = name; }
 		if (price !== undefined) { line.price = price; }
 
-		track('add_to_cart', {
-			clientData: {
-				contentIds: id ? [id] : [],
-				items: id ? [{ item_id: id, item_name: name, price: price, quantity: qty }] : [],
-				contents: id ? [{ content_id: id, content_name: name, price: price, quantity: qty }] : []
-			},
-			beaconData: {
-				products: id ? [line] : []
-			}
-		});
+		track('add_to_cart', lineEvent(line, v && v.currency));
+	}
+
+	// ---- removing from the cart ---------------------------------------------------
+
+	// A line of the basket shown on this page, by its cart key, else by its product.
+	function cartLine(key, productId) {
+		var list = (EVENTS.cart && EVENTS.cart.products) || [];
+		var found = null;
+		for (var i = 0; i < list.length && !found; i++) {
+			if (key && list[i].key && String(list[i].key) === String(key)) { found = list[i]; }
+		}
+		for (var j = 0; j < list.length && !found && !key; j++) {
+			if (productId && String(list[j].id) === String(productId)) { found = list[j]; }
+		}
+		if (!found) {
+			return productId ? { id: String(productId) } : null;
+		}
+		var line = { id: String(found.id), quantity: num(found.quantity) };
+		if (found.name) { line.name = found.name; }
+		if (num(found.price) !== undefined) { line.price = num(found.price); }
+		return line;
+	}
+
+	function fireRemoveFromCart(line) {
+		track('remove_from_cart', lineEvent(line, EVENTS.cart && EVENTS.cart.currency));
+	}
+
+	// The cross of a line, on the cart page and in the mini-cart. The click and not WooCommerce's own
+	// removed_from_cart: that one only exists in the mini-cart, and does not say which line.
+	function wireRemoveFromCart() {
+		document.addEventListener('click', function (e) {
+			var a = firstMatch(e.target, 'a.remove, a.remove_from_cart_button, .woocommerce-cart-form a[href*="remove_item="]');
+			if (!a) { return; }
+			var m = String(a.getAttribute('href') || '').match(/[?&]remove_item=([^&#]+)/);
+			var line = cartLine(a.getAttribute('data-cart_item_key') || (m ? m[1] : ''), '')
+				|| cartLine('', a.getAttribute('data-product_id') || '');
+			// The quantity WooCommerce last saved for the line, not one typed and never saved.
+			var row = firstMatch(a, '.cart_item');
+			var qty = row && row.querySelector('input.qty');
+			var saved = qty ? parseInt(qty.defaultValue || qty.value, 10) : 0;
+			if (line && saved > 0) { line.quantity = saved; }
+			fireRemoveFromCart(line);
+		}, true);
 	}
 
 	// ---- merchandising: lists, item clicks, promotions ------------------------
@@ -2764,10 +2857,15 @@
 	function looksLikeLeadForm(form) {
 		try {
 			if (form.matches('[data-df-lead]')) { return true; }
-			// Excluded by role: these have email fields too, and none is a lead.
-			if (form.matches('[role="search"], .search-form, .woocommerce-form-login, #commentform, [data-df-no-lead]')) { return false; }
+			// Excluded by role: these have email fields too, and none is a lead. Paying, signing in and editing
+			// one's account are not asking for something: on one shop nine "leads" in ten were orders.
+			if (form.matches('[role="search"], .search-form, .woocommerce-form-login, #commentform, [data-df-no-lead], form.checkout, '
+				+ '.woocommerce-checkout, .checkout_coupon, .woocommerce-ResetPassword, .woocommerce-EditAccountForm, .track_order, form.cart, .woocommerce-cart-form')) { return false; }
 			if (form.method && String(form.method).toLowerCase() === 'get') { return false; }
-			return !!form.querySelector('input[type="email"], input[name*="email" i]');
+			if (document.body && /(^|\s)woocommerce-(checkout|account|cart|order-pay)(\s|$)/.test(document.body.className)) { return false; }
+			if (form.querySelector('input[type="password"]')) { return false; }
+			// An address the visitor types: a hidden one is a form the shop fills in by itself (a payment page).
+			return !!form.querySelector('input[type="email"], input[name*="email" i]:not([type="hidden"])');
 		} catch (err) {
 			return false;
 		}
@@ -2856,48 +2954,56 @@
 	function trackViewCart() {
 		var c = EVENTS.cart;
 		if (!c || !c.products) { return; }
-		var products = c.products.map(function (p) {
-			return { id: String(p.id), name: p.name, price: num(p.price), quantity: num(p.quantity) };
-		});
-		track('view_cart', {
-			clientData: {
-				value: num(c.value), currency: c.currency,
-				items: products.map(function (p) { return { item_id: p.id, item_name: p.name, price: p.price, quantity: p.quantity }; })
-			},
-			beaconData: { currency: c.currency, value: num(c.value), numItems: num(c.numItems), products: products }
-		});
+		track('view_cart', basketEvent(c));
 	}
 
 	function wireCartAndCheckoutExtras() {
 		if (window.jQuery) {
-			// Woo fires this on the cart page when a line is removed.
-			window.jQuery(document.body).on('removed_from_cart', function () {
-				track('remove_from_cart', { clientData: {}, beaconData: {} });
-			});
-			// A variation chosen on a product page: the visitor configured it.
+			// A variation chosen on a product page: the visitor configured it. Once per page: trying every
+			// size is one visit to one product.
+			var configured = false;
 			window.jQuery(document.body).on('found_variation', function (ev, variation) {
 				var id = variation && (variation.variation_id || variation.id);
-				track('customize_product', {
-					clientData: id ? { contentIds: [String(id)] } : {},
-					beaconData: id ? { products: [{ id: String(id), quantity: 1 }] } : {}
-				});
+				var v = EVENTS.viewItem;
+				if (configured || !id) { return; }
+				configured = true;
+				var line = { id: String(id), quantity: 1 };
+				if (v && v.name) { line.name = v.name; }
+				if (num(variation.display_price) !== undefined) { line.price = num(variation.display_price); }
+				track('customize_product', lineEvent(line, v && v.currency));
 			});
 		}
-		// Shipping method chosen at checkout.
+		// Shipping method chosen at checkout, or confirmed with the order when there was only one to choose
+		// from. A basket with nothing to ship has no such field, and no such event.
 		var shippingSent = false;
+		function onShipping() {
+			if (shippingSent || !EVENTS.checkout) { return; }
+			shippingSent = true;
+			track('add_shipping_info', basketEvent(EVENTS.checkout));
+		}
 		document.addEventListener('change', function (e) {
 			var t = e.target;
-			if (!t || !t.name) { return; }
-			if (String(t.name).indexOf('shipping_method') !== 0) { return; }
-			if (shippingSent) { return; }
-			shippingSent = true;
-			track('add_shipping_info', { clientData: {}, beaconData: {} });
+			if (t && t.name && String(t.name).indexOf('shipping_method') === 0) { onShipping(); }
+		}, true);
+		document.addEventListener('submit', function (e) {
+			var f = e.target;
+			if (f && f.matches && f.matches('form.checkout, form.woocommerce-checkout') && f.querySelector('[name^="shipping_method"]')) {
+				onShipping();
+			}
 		}, true);
 		// The wishlist plugins that cover most Woo shops, plus the attribute.
 		document.addEventListener('click', function (e) {
 			var a = firstMatch(e.target, '.add_to_wishlist, .yith-wcwl-add-button a, .tinvwl_add_to_wishlist_button, [data-df-wishlist]');
 			if (!a) { return; }
-			track('add_to_wishlist', { clientData: {}, beaconData: {} });
+			var id = a.getAttribute('data-product-id') || a.getAttribute('data-product_id') || a.getAttribute('data-tinv-wl-product') || '';
+			var v = EVENTS.viewItem;
+			if (!id && v && v.id) { id = String(v.id); }
+			var line = { id: id, quantity: 1 };
+			if (id && v && String(v.id) === String(id)) {
+				line.name = v.name;
+				line.price = num(v.value);
+			}
+			track('add_to_wishlist', lineEvent(line, v && v.currency));
 		}, true);
 	}
 
@@ -2933,6 +3039,7 @@
 		wirePromotions();
 		wireLeadForms();
 		wireContentListClicks();
+		wireRemoveFromCart();
 		wireCartAndCheckoutExtras();
 	}
 

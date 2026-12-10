@@ -30,7 +30,16 @@ class DFSS_REST
      *
      * @var string[]
      */
-    const NONCE_REQUIRED_EVENTS = array('lead', 'complete_registration', 'add_payment_info');
+    const NONCE_REQUIRED_EVENTS = array(
+        'lead',
+        'complete_registration',
+        'add_payment_info',
+        'subscribe',
+        'schedule',
+        'start_trial',
+        'submit_application',
+        'donate',
+    );
 
     /**
      * @var callable():array A provider returning the current plugin options.
