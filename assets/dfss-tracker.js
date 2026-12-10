@@ -2648,11 +2648,13 @@
 			var m = String(a.getAttribute('href') || '').match(/[?&]remove_item=([^&#]+)/);
 			var line = cartLine(a.getAttribute('data-cart_item_key') || (m ? m[1] : ''), '')
 				|| cartLine('', a.getAttribute('data-product_id') || '');
+			// Another plugin's own "remove" link: nothing of the basket about it.
+			if (!line) { return; }
 			// The quantity WooCommerce last saved for the line, not one typed and never saved.
 			var row = firstMatch(a, '.cart_item');
 			var qty = row && row.querySelector('input.qty');
 			var saved = qty ? parseInt(qty.defaultValue || qty.value, 10) : 0;
-			if (line && saved > 0) { line.quantity = saved; }
+			if (saved > 0) { line.quantity = saved; }
 			fireRemoveFromCart(line);
 		}, true);
 	}
