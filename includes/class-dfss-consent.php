@@ -58,27 +58,9 @@ class DFSS_Consent
             return true;
         }
 
-        // DataFirefly Cookie Consent (our own banner), read its cookie server-side (fixed name
-        // "dfcc_consent", base64 JSON).
-        $dfcc = self::dfcc_marketing_consent();
-        if ($dfcc !== null) {
-            return $dfcc;
-        }
-
-        if (function_exists('wp_has_consent')) {
-            // The official API. If marketing consent is explicitly denied we drop the event regardless
-            // of what the browser claimed.
-            return (bool) wp_has_consent('marketing');
-        }
-
-        // Every other consent tool, read from its own cookie.
-        $cmp = self::dfssCmpFromCookies($_COOKIE);
-        if ($cmp !== null) {
-            return $cmp;
-        }
-
-        // No machine-readable server signal: the client gate is authoritative.
-        return true;
+        // Null: the site's consent tool leaves nothing a server can read (Usercentrics, Klaro...). Only
+        // the browser can ask it, and it did before sending.
+        return self::visitor_answer() !== false;
     }
 
     /**
@@ -94,22 +76,52 @@ class DFSS_Consent
             return 'not_required';
         }
 
+        return self::visitor_answer() === true ? 'granted' : 'denied';
+    }
+
+    /**
+     * The visitor's answer on marketing, as far as a server can read it. Same order as the browser.
+     *
+     * @return bool|null true accepted, false refused or not answered yet, null nothing readable.
+     */
+    private static function visitor_answer()
+    {
+        // DataFirefly Cookie Consent (our own banner), read its cookie server-side (fixed name
+        // "dfcc_consent", base64 JSON).
         $dfcc = self::dfcc_marketing_consent();
         if ($dfcc !== null) {
-            return $dfcc ? 'granted' : 'denied';
+            return $dfcc;
+        }
+        // 2.34.3: our banner is on and left no valid answer, so nobody agreed. It always writes its
+        // cookie before the tracker may send, and the browser refuses in that case too.
+        if (self::dfcc_banner_on()) {
+            return false;
         }
 
         if (function_exists('wp_has_consent')) {
-            return wp_has_consent('marketing') ? 'granted' : 'denied';
+            // The official API. If marketing consent is explicitly denied we drop the event regardless
+            // of what the browser claimed.
+            return (bool) wp_has_consent('marketing');
         }
 
-        $cmp = self::dfssCmpFromCookies($_COOKIE);
-        if ($cmp !== null) {
-            return $cmp ? 'granted' : 'denied';
-        }
+        // Every other consent tool, read from its own cookie.
+        return self::dfssCmpFromCookies($_COOKIE);
+    }
 
-        // Required, and nothing we can read said yes.
-        return 'denied';
+    /**
+     * Is our own banner shown on this site? Installed is not enough: switched off in its settings, it
+     * loads nothing and answers nothing.
+     *
+     * @return bool
+     */
+    private static function dfcc_banner_on()
+    {
+        if (!defined('DFCC_VERSION') && !class_exists('DataFirefly\\CookieConsent\\Plugin')) {
+            return false;
+        }
+        $settings = get_option('dfcc_settings', array());
+
+        return is_array($settings) && isset($settings['enabled']) && $settings['enabled'] === 'yes';
     }
 
     /**

@@ -4,7 +4,7 @@ Tags: woocommerce, tracking, conversion api, facebook pixel, ga4
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.34.2
+Stable tag: 2.34.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,9 @@ The core tracker is about 10 KB compressed, loaded deferred in the footer. Each 
 Yes. When "Require consent" is on (default), no tag is injected and no event is sent until marketing consent is granted, with live re-check when the visitor accepts.
 
 == Changelog ==
+
+= 2.34.3 =
+* Privacy: on a site running DataFirefly Cookie Consent, the server now refuses an event when that banner has no valid answer from the visitor. The tracker in the page already waited for the answer, so visitors are not concerned; a request sent straight to the plugin's address, without any consent cookie, was accepted and passed on as consented. Purchases follow the same rule: a cookie left behind by a consent tool you no longer use does not count as an agreement. Sites using another consent tool see no change.
 
 = 2.34.2 =
 * Fix: on a shop, only a product page counts as a product view. Every page and every article was also sent as `view_content`, which Google Analytics receives as `view_item`: the cart, the account and the home page appeared among the products viewed, and the share of visitors who add to cart looked lower than it is. Measured on a shop over four weeks, two thirds of the product views were not products. After the update the number of product views goes down at once and the past is not rewritten: compare your figures from that day on. Meta, TikTok, Pinterest, Microsoft Ads and ChatGPT Ads no longer receive a content view for those pages; page views, lists, cart, checkout and purchases are unchanged.
