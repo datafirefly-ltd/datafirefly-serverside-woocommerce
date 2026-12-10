@@ -4,7 +4,7 @@ Tags: woocommerce, tracking, conversion api, facebook pixel, ga4
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.35.0
+Stable tag: 2.35.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,11 @@ The core tracker is about 10 KB compressed, loaded deferred in the footer. Each 
 Yes. When "Require consent" is on (default), no tag is injected and no event is sent until marketing consent is granted, with live re-check when the visitor accepts.
 
 == Changelog ==
+
+= 2.35.1 =
+* Fix: a contact form sent by the theme's own script (no "method" on the form) is counted as a lead. It was taken for a search form and left out.
+* Fix: an empty or wrongly filled form is no longer counted, and a newsletter form is never a lead, even with a hidden field against robots.
+* Fix: one request is one lead. A site that also counts it on its thank-you page no longer counts it twice.
 
 = 2.35.0 =
 * New: the steps of the basket reach Google Analytics and your console with their figures. Cart viewed, product removed, shipping method chosen and product added to a wishlist are now sent, with the amount, the currency and the products. They were detected but kept back, on the assumption that the browser tags carried them: in basic consent mode those tags send no event, so nothing arrived anywhere. The same goes for contact clicks, newsletter sign-ups, bookings, trials, applications and shares.

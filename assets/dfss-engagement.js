@@ -81,7 +81,7 @@
 	}
 
 	// subscribe: a known newsletter plugin, or a form whose only field is an email address.
-	var NEWSLETTER_SEL = '.mc4wp-form, .sib-form, form.tnp-form, .mailpoet_form, [data-df-subscribe]';
+	var NEWSLETTER_SEL = '.mc4wp-form, .sib-form, form.tnp-form, .mailpoet_form, [data-df-subscribe], [data-df-newsletter]';
 	function looksLikeNewsletter(form) {
 		try {
 			if (form.matches(NEWSLETTER_SEL)) { return true; }
@@ -89,7 +89,12 @@
 			if (form.matches('.register, .woocommerce-form, .woocommerce-ResetPassword, .track_order, .checkout_coupon, [data-df-register], #commentform')) { return false; }
 			if (!form.querySelector('input[type="email"], input[name*="email" i]')) { return false; }
 			var filled = form.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]), textarea, select');
-			return filled.length === 1; // just the address
+			var typed = 0;
+			for (var i = 0; i < filled.length; i++) {
+				// A field out of reach is a trap for robots, not a question.
+				if (filled[i].getAttribute('tabindex') !== '-1' && !filled[i].closest('[aria-hidden="true"]')) { typed++; }
+			}
+			return typed === 1; // just the address
 		} catch (err) {
 			return false;
 		}
@@ -103,7 +108,8 @@
 	function wireNewsletterForms() {
 		document.addEventListener('submit', function (e) {
 			var f = e.target;
-			if (f && f.nodeName === 'FORM' && looksLikeNewsletter(f)) { fireSubscribe(); }
+			if (f && f.nodeName === 'FORM' && looksLikeNewsletter(f)
+				&& (typeof f.checkValidity !== 'function' || f.checkValidity())) { fireSubscribe(); }
 		}, true);
 		// Mailchimp for WordPress reports its own success: a rejected address subscribed to nothing.
 		if (window.jQuery) {

@@ -2195,11 +2195,23 @@
 
 	// ---- track(): one event id, shared by the client tag and the server event ------
 
+	var LEAD_KEY = '_dfss_lead';
+
 	// opts.eventId pins the id (purchase: "order_<id>"); opts.clientData shapes the client tags,
 	// opts.beaconData the server event; opts.clientOnly skips the beacon (purchase is sent by the
 	// order hook, which cannot be spoofed).
 	function track(name, opts) {
 		opts = opts || {};
+		// One request is one lead: the form counts it when it leaves, and some sites count it again on the page
+		// that says thank you.
+		if (name === 'lead') {
+			try {
+				if (Date.now() - (parseInt(window.sessionStorage.getItem(LEAD_KEY), 10) || 0) < 120000) { return; }
+			} catch (e) {}
+			whenConsent(function () {
+				try { window.sessionStorage.setItem(LEAD_KEY, String(Date.now())); } catch (e) {}
+			});
+		}
 		var eventId = opts.eventId || uuidv4();
 		var clientData = opts.clientData || opts.beaconData || {};
 
@@ -2855,6 +2867,17 @@
 		track(kind, { clientData: {}, beaconData: {} });
 	}
 
+	// How many fields the visitor has to fill. A field out of reach (tabindex -1, hidden from screen readers) is
+	// a trap for robots, not a question.
+	function typedFields(form) {
+		var all = form.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, select');
+		var n = 0;
+		for (var i = 0; i < all.length; i++) {
+			if (all[i].getAttribute('tabindex') !== '-1' && !all[i].closest('[aria-hidden="true"]')) { n++; }
+		}
+		return n;
+	}
+
 	// Does this form look like a lead form rather than a search box, a login, a comment or a filter?
 	function looksLikeLeadForm(form) {
 		try {
@@ -2863,7 +2886,13 @@
 			// one's account are not asking for something: on one shop nine "leads" in ten were orders.
 			if (form.matches('[role="search"], .search-form, .woocommerce-form-login, #commentform, [data-df-no-lead], form.checkout, '
 				+ '.woocommerce-checkout, .checkout_coupon, .woocommerce-ResetPassword, .woocommerce-EditAccountForm, .track_order, form.cart, .woocommerce-cart-form')) { return false; }
-			if (form.method && String(form.method).toLowerCase() === 'get') { return false; }
+			// Written "get" only: a form with no method at all is one the theme's own script sends, and the browser
+			// reads it as "get" too. Contact and question forms are often made that way.
+			if (String(form.getAttribute('method') || '').toLowerCase() === 'get') { return false; }
+			// An empty or wrong form, that the visitor is about to be told off for.
+			if (typeof form.checkValidity === 'function' && !form.checkValidity()) { return false; }
+			// An address and nothing else: a newsletter (see dfss-engagement.js).
+			if (form.matches('[data-df-newsletter], [data-df-subscribe]') || typedFields(form) < 2) { return false; }
 			if (document.body && /(^|\s)woocommerce-(checkout|account|cart|order-pay)(\s|$)/.test(document.body.className)) { return false; }
 			if (form.querySelector('input[type="password"]')) { return false; }
 			// An address the visitor types: a hidden one is a form the shop fills in by itself (a payment page).
