@@ -85,6 +85,8 @@
 	function looksLikeNewsletter(form) {
 		try {
 			if (form.matches(NEWSLETTER_SEL)) { return true; }
+			// Creating an account, or asking for a lost password, may ask for an address and nothing else.
+			if (form.matches('.register, .woocommerce-form, .woocommerce-ResetPassword, .track_order, .checkout_coupon, [data-df-register], #commentform')) { return false; }
 			if (!form.querySelector('input[type="email"], input[name*="email" i]')) { return false; }
 			var filled = form.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]), textarea, select');
 			return filled.length === 1; // just the address
